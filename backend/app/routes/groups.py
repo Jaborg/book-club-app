@@ -12,8 +12,9 @@ from app.schemas.vote_schema import (
     CloseVoteResponse,
     VoteCastPayload,
     VoteCreate,
+    VoteOut,
 )
-from app.utilities import admin_required, get_current_member
+from app.utilities import get_current_member
 
 router = APIRouter(prefix="/groups", tags=["groups"])
 
@@ -30,9 +31,17 @@ def get_group(group_id: int, db: Session = Depends(get_db)):
     return ensure_exists(group, "Group")
 
 
+@router.get("/{group_id}/votes", response_model=list[VoteOut])
+def list_votes_for_group(group_id: int, db: Session = Depends(get_db)):
+    return crud.get_group_votes(db, group_id)
+
+
 @router.post("/", response_model=dict, status_code=201)
 def create_group(
-    payload: GroupCreate, db: Session = Depends(get_db), _admin=Depends(admin_required)
+    payload: GroupCreate,
+    db: Session = Depends(get_db),
+    # admin check temporarily disabled for development. To re-enable, add:
+    # _admin=Depends(admin_required)
 ):
     # Delegate validation and creation to crud.create_group
     group = crud.create_group(
@@ -49,14 +58,18 @@ def create_vote_for_group(
     group_id: int,
     payload: VoteCreate,
     db: Session = Depends(get_db),
-    _admin=Depends(admin_required),
+    # admin check temporarily disabled for development. To re-enable, add:
+    # _admin=Depends(admin_required),
+    current_member=Depends(get_current_member),
 ):
-    """Admin-only: create a vote for this group with candidate book ids."""
+    """Create a vote for this group with candidate book ids. (Admin check disabled)
+    The creator will be the authenticated member."""
     vote = crud.create_vote(
         db,
         group_id=group_id,
-        creator_id=_admin.id,
+        creator_id=current_member.id,
         candidate_book_ids=payload.candidate_book_ids,
+        vote_type=payload.vote_type,
     )
     return {"message": "Vote created", "id": vote.id}
 
@@ -77,7 +90,11 @@ def cast_vote_for_group(
     vote = crud.get_by_id(db, Vote, vote_id)
     ensure_exists(vote, "Vote")
     crud.cast_vote(
-        db, vote_id=vote_id, voter_id=current_member.id, book_id=payload.book_id
+        db,
+        vote_id=vote_id,
+        voter_id=current_member.id,
+        book_id=payload.book_id,
+        rating=payload.rating,
     )
     return {"message": "Vote cast"}
 
@@ -87,10 +104,12 @@ def close_vote_for_group(
     group_id: int,
     vote_id: int,
     db: Session = Depends(get_db),
-    _admin=Depends(admin_required),
+    # admin check temporarily disabled for development. To re-enable, add:
+    # _admin=Depends(admin_required),
+    current_member=Depends(get_current_member),
 ):
-    winner_id = crud.close_vote_and_apply(db, vote_id=vote_id, closer_id=_admin.id)
-    return {"winning_book_id": winner_id}
+    result = crud.close_vote_and_apply(db, vote_id=vote_id, closer_id=current_member.id)
+    return result
 
 
 @router.post("/{group_id}/add_member", response_model=dict)
@@ -98,7 +117,8 @@ def add_member(
     group_id: int,
     payload: MemberPayload,
     db: Session = Depends(get_db),
-    _admin=Depends(admin_required),
+    # admin check temporarily disabled for development. To re-enable, add:
+    # _admin=Depends(admin_required),
 ):
     result = crud.add_member_to_group(db, group_id, payload.member_id)
     # result is a dict {status, group}
@@ -112,7 +132,8 @@ def remove_member(
     group_id: int,
     payload: MemberPayload,
     db: Session = Depends(get_db),
-    _admin=Depends(admin_required),
+    # admin check temporarily disabled for development. To re-enable, add:
+    # _admin=Depends(admin_required),
 ):
     result = crud.remove_member_from_group(db, group_id, payload.member_id)
     if result["status"] == "not_in_group":
@@ -125,7 +146,8 @@ def set_active_book(
     group_id: int,
     payload: BookPayload,
     db: Session = Depends(get_db),
-    _admin=Depends(admin_required),
+    # admin check temporarily disabled for development. To re-enable, add:
+    # _admin=Depends(admin_required),
 ):
     # crud.set_group_active_book will raise HTTPException on missing entities
     crud.set_group_active_book(db, group_id, payload.book_id)

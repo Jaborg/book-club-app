@@ -6,6 +6,7 @@ from pydantic import BaseModel, EmailStr, Field
 class MemberOut(BaseModel):
     id: int
     name: str
+    email: str = ""
     is_admin: bool = False
 
     class Config:

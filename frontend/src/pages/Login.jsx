@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { login } from "../api/auth";
+import { useAuth } from "../context/AuthContext";
 
 export default function Login() {
     const [email, setEmail] = useState("");
@@ -8,6 +9,7 @@ export default function Login() {
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(false);
     const navigate = useNavigate();
+    const { signIn } = useAuth();
 
     const submit = async (e) => {
         e.preventDefault();
@@ -15,60 +17,55 @@ export default function Login() {
         setLoading(true);
         try {
             const data = await login(email, password);
-            localStorage.setItem("access_token", data.access_token);
-            navigate("/");
+            await signIn(data);
+            navigate("/groups");
         } catch (err) {
-            setError(err.message || "Login failed");
+            setError(err.message || "Invalid email or password");
         } finally {
             setLoading(false);
         }
     };
 
     return (
-        <div>
-            <h2>Member login</h2>
-            <form onSubmit={submit} style={{ maxWidth: 480 }}>
-                <label style={{ display: "block", marginTop: 8 }}>
-                    Email
-                    <input
-                        required
-                        type="email"
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        style={{ display: "block", width: "100%", padding: "8px", marginTop: 6 }}
-                    />
-                </label>
+        <div className="auth-wrap">
+            <div className="auth-card">
+                <h2>Welcome back</h2>
+                <p className="sub">Sign in to your FatDogReads account</p>
 
-                <label style={{ display: "block", marginTop: 8 }}>
-                    Password
-                    <input
-                        required
-                        type="password"
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        style={{ display: "block", width: "100%", padding: "8px", marginTop: 6 }}
-                    />
-                </label>
+                <form onSubmit={submit}>
+                    <div className="form-group">
+                        <label>Email</label>
+                        <input
+                            required
+                            type="email"
+                            value={email}
+                            placeholder="you@example.com"
+                            onChange={(e) => setEmail(e.target.value)}
+                        />
+                    </div>
 
-                <div style={{ marginTop: 12 }}>
-                    <button className="btn btn-primary" disabled={loading} type="submit">
+                    <div className="form-group">
+                        <label>Password</label>
+                        <input
+                            required
+                            type="password"
+                            value={password}
+                            placeholder="••••••••"
+                            onChange={(e) => setPassword(e.target.value)}
+                        />
+                    </div>
+
+                    {error && <div className="alert alert-error">{error}</div>}
+
+                    <button className="btn btn-primary w-full" style={{ marginTop: "1.2rem", justifyContent: "center" }} disabled={loading} type="submit">
                         {loading ? "Signing in..." : "Sign in"}
                     </button>
-                    <button
-                        type="button"
-                        className="btn btn-ghost"
-                        onClick={() => {
-                            setEmail("");
-                            setPassword("");
-                        }}
-                        style={{ marginLeft: 8 }}
-                    >
-                        Clear
-                    </button>
-                </div>
+                </form>
 
-                {error && <p style={{ color: "#ffb4b4", marginTop: 12 }}>{error}</p>}
-            </form>
+                <p className="auth-footer">
+                    No account yet? <Link to="/register">Create one</Link>
+                </p>
+            </div>
         </div>
     );
 }

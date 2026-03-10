@@ -47,3 +47,45 @@ export const setActiveBook = async (groupId, bookId) => {
     });
     return res.json();
 };
+
+export const getGroupVotes = async (groupId) => {
+    const res = await fetch(`${BASE}/groups/${groupId}/votes`);
+    return res.json();
+};
+
+export const createVote = async (groupId, payload) => {
+    const res = await authFetch(`${BASE}/groups/${groupId}/votes`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+        const text = await res.text();
+        throw new Error(text || "Failed to create vote");
+    }
+    return res.json();
+};
+
+export const castVote = async (groupId, voteId, payload) => {
+    const res = await authFetch(`${BASE}/groups/${groupId}/votes/${voteId}/cast`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+        const text = await res.text();
+        throw new Error(text || "Failed to cast vote");
+    }
+    return res.json();
+};
+
+export const closeVote = async (groupId, voteId) => {
+    const res = await authFetch(`${BASE}/groups/${groupId}/votes/${voteId}/close`, {
+        method: "POST",
+    });
+    if (!res.ok) {
+        const text = await res.text();
+        throw new Error(text || "Failed to close vote");
+    }
+    return res.json();
+};

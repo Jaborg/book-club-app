@@ -1,3 +1,5 @@
+import { authFetch } from "./auth";
+
 const BASE = "/api";
 
 export const getBooks = async () => {
@@ -7,6 +9,19 @@ export const getBooks = async () => {
 
 export const getBook = async (id) => {
   const res = await fetch(`${BASE}/books/${id}`);
+  return res.json();
+};
+
+export const createBook = async (payload) => {
+  const res = await authFetch(`${BASE}/books/create_book`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(text || "Failed to create book");
+  }
   return res.json();
 };
 

@@ -14,8 +14,8 @@ class Book(Base):
     author = Column(String, nullable=False)
     member_id = Column(Integer, ForeignKey("members.id"))
 
-    original_due_date = Column(DateTime, nullable=False)
-    rating = Column(String, nullable=False)
+    original_due_date = Column(DateTime, nullable=True, default=datetime.utcnow)
+    rating = Column(String, nullable=True)
     initial_date = Column(DateTime, default=datetime.utcnow)
     revised_due_date = Column(DateTime, default=None)
 

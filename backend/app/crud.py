@@ -19,9 +19,9 @@ def create_book(
     db: Session,
     name: str,
     author: str,
-    member_id: int,
-    original_due_date: datetime,
-    rating: str,
+    member_id: int | None = None,
+    original_due_date: datetime | None = None,
+    rating: str | None = None,
     initial_date: datetime | None = None,
     revised_due_date: datetime | None = None,
 ):
@@ -155,10 +155,69 @@ def set_group_active_book(db: Session, group_id: int, book_id: int):
     return group
 
 
+def get_group_votes(db: Session, group_id: int):
+    """Return all votes for a group with enriched candidate/cast info."""
+    from sqlalchemy import func
+
+    from app.models.vote_model import Vote, VoteCast
+
+    votes = (
+        db.query(Vote)
+        .filter(Vote.group_id == group_id)
+        .order_by(Vote.created_at.desc())
+        .all()
+    )
+    result = []
+    for vote in votes:
+        # build candidate info with vote counts
+        candidates = []
+        for vc in vote.candidates:
+            count = (
+                db.query(func.count(VoteCast.id))
+                .filter(VoteCast.vote_id == vote.id, VoteCast.book_id == vc.book_id)
+                .scalar()
+            )
+            candidates.append(
+                {
+                    "id": vc.id,
+                    "book_id": vc.book_id,
+                    "book_name": vc.book.name,
+                    "book_author": vc.book.author,
+                    "vote_count": count,
+                }
+            )
+        total_casts = len(vote.casts)
+        avg_rating = None
+        if vote.vote_type == "rating" and vote.casts:
+            ratings = [c.rating for c in vote.casts if c.rating is not None]
+            avg_rating = round(sum(ratings) / len(ratings), 2) if ratings else None
+        result.append(
+            {
+                "id": vote.id,
+                "group_id": vote.group_id,
+                "created_by_id": vote.created_by_id,
+                "is_open": vote.is_open,
+                "vote_type": vote.vote_type,
+                "created_at": vote.created_at,
+                "candidates": candidates,
+                "total_casts": total_casts,
+                "avg_rating": avg_rating,
+            }
+        )
+    return result
+
+
 def create_vote(
-    db: Session, group_id: int, creator_id: int, candidate_book_ids: list[int]
+    db: Session,
+    group_id: int,
+    creator_id: int,
+    candidate_book_ids: list[int],
+    vote_type: str = "next_book",
 ):
-    """Create a Vote with candidate books. Only existing books may be candidates.
+    """Create a Vote. For 'next_book' votes,
+        candidate_book_ids must be provided.
+        For 'rating' votes, candidate_book_ids is
+        ignored (the active book is rated directly).
 
     Raises NotFound/BadRequest via helpers on invalid input.
     """
@@ -173,30 +232,37 @@ def create_vote(
     if creator not in group.members and not creator.is_admin:
         bad_request("Creator must be a member of the group or an admin")
 
-    # ensure candidate books exist
-    books = db.query(Book).filter(Book.id.in_(candidate_book_ids)).all()
-    if len(books) != len(set(candidate_book_ids)):
-        bad_request("One or more candidate books not found")
-
     from app.models.vote_model import Vote, VoteCandidate
 
-    vote = Vote(group_id=group_id, created_by_id=creator_id)
+    vote = Vote(group_id=group_id, created_by_id=creator_id, vote_type=vote_type)
     db.add(vote)
     db.commit()
     db.refresh(vote)
 
-    # create candidate entries
-    for bid in candidate_book_ids:
-        vc = VoteCandidate(vote_id=vote.id, book_id=bid)
-        db.add(vc)
-    db.commit()
-    db.refresh(vote)
+    if vote_type == "next_book":
+        # ensure candidate books exist
+        books = db.query(Book).filter(Book.id.in_(candidate_book_ids)).all()
+        if len(books) != len(set(candidate_book_ids)):
+            bad_request("One or more candidate books not found")
+        for bid in candidate_book_ids:
+            vc = VoteCandidate(vote_id=vote.id, book_id=bid)
+            db.add(vc)
+        db.commit()
+        db.refresh(vote)
+
     return vote
 
 
-def cast_vote(db: Session, vote_id: int, voter_id: int, book_id: int):
-    """Cast a vote for a candidate book.
-    Prevent double-voting and ensure candidate membership."""
+def cast_vote(
+    db: Session,
+    vote_id: int,
+    voter_id: int,
+    book_id: int | None = None,
+    rating: int | None = None,
+):
+    """Cast a vote. For next_book votes: provide book_id.
+    For rating votes: provide rating (1-5).
+    Prevent double-voting and ensure voter is a group member."""
     from app.models.vote_model import Vote, VoteCandidate, VoteCast
 
     vote = get_by_id(db, Vote, vote_id)
@@ -214,15 +280,6 @@ def cast_vote(db: Session, vote_id: int, voter_id: int, book_id: int):
     if voter not in group.members and not voter.is_admin:
         bad_request("Voter must be a member of the group")
 
-    # ensure book is a candidate
-    candidate = (
-        db.query(VoteCandidate)
-        .filter(VoteCandidate.vote_id == vote_id, VoteCandidate.book_id == book_id)
-        .first()
-    )
-    if not candidate:
-        bad_request("Book is not a candidate for this vote")
-
     # ensure not already voted
     existing = (
         db.query(VoteCast)
@@ -232,7 +289,23 @@ def cast_vote(db: Session, vote_id: int, voter_id: int, book_id: int):
     if existing:
         bad_request("Member has already voted")
 
-    cast = VoteCast(vote_id=vote_id, member_id=voter_id, book_id=book_id)
+    if vote.vote_type == "next_book":
+        if book_id is None:
+            bad_request("book_id is required for next_book votes")
+        # ensure book is a candidate
+        candidate = (
+            db.query(VoteCandidate)
+            .filter(VoteCandidate.vote_id == vote_id, VoteCandidate.book_id == book_id)
+            .first()
+        )
+        if not candidate:
+            bad_request("Book is not a candidate for this vote")
+        cast = VoteCast(vote_id=vote_id, member_id=voter_id, book_id=book_id)
+    else:  # rating vote
+        if rating is None or not (1 <= rating <= 5):
+            bad_request("rating must be an integer between 1 and 5")
+        cast = VoteCast(vote_id=vote_id, member_id=voter_id, rating=rating)
+
     db.add(cast)
     db.commit()
     db.refresh(cast)
@@ -240,9 +313,10 @@ def cast_vote(db: Session, vote_id: int, voter_id: int, book_id: int):
 
 
 def close_vote_and_apply(db: Session, vote_id: int, closer_id: int):
-    """Close a vote, compute winner, set group's active book to winner.
+    """Close a vote. For next_book votes, sets winner as active book.
+    For rating votes, records the average rating.
 
-    Returns the winning book id.
+    Returns dict with winning_book_id and/or avg_rating.
     """
     from sqlalchemy import func
 
@@ -254,12 +328,21 @@ def close_vote_and_apply(db: Session, vote_id: int, closer_id: int):
     if not vote.is_open:
         bad_request("Vote already closed")
 
-    # closer must be admin (we also check at route level) or group member
     closer = get_by_id(db, Member, closer_id)
     if not closer:
         not_found("Member")
 
-    # tally votes
+    vote.is_open = False
+    db.add(vote)
+    db.commit()
+    db.refresh(vote)
+
+    if vote.vote_type == "rating":
+        ratings = [c.rating for c in vote.casts if c.rating is not None]
+        avg_rating = round(sum(ratings) / len(ratings), 2) if ratings else None
+        return {"winning_book_id": None, "avg_rating": avg_rating}
+
+    # next_book: tally and apply winner
     counts = (
         db.query(VoteCast.book_id, func.count(VoteCast.id).label("cnt"))
         .filter(VoteCast.vote_id == vote_id)
@@ -267,20 +350,11 @@ def close_vote_and_apply(db: Session, vote_id: int, closer_id: int):
         .all()
     )
     if not counts:
-        bad_request("No votes cast")
+        return {"winning_book_id": None, "avg_rating": None}
 
-    # pick highest count; tie-breaker: smallest book_id
     winner_book_id = sorted(counts, key=lambda r: (-r.cnt, r.book_id))[0].book_id
-
-    # set group's active book
     set_group_active_book(db, vote.group_id, winner_book_id)
-
-    # mark vote closed
-    vote.is_open = False
-    db.add(vote)
-    db.commit()
-    db.refresh(vote)
-    return winner_book_id
+    return {"winning_book_id": winner_book_id, "avg_rating": None}
 
 
 def promote_member_to_admin(db: Session, member_id: int):

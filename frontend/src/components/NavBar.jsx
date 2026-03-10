@@ -1,58 +1,89 @@
 import { Link, useNavigate, useLocation } from "react-router-dom";
-import { useEffect, useState } from "react";
+import { useState, useEffect } from "react";
+import { useAuth } from "../context/AuthContext";
 
 export default function NavBar() {
-  const [token, setToken] = useState(null);
+  const { user, signOut } = useAuth();
   const navigate = useNavigate();
-
   const location = useLocation();
+  const [open, setOpen] = useState(false);
 
-  // Update token on mount and when the route changes (e.g. after login navigates)
-  useEffect(() => {
-    setToken(localStorage.getItem("access_token"));
-  }, [location]);
+  // Close drawer on route change
+  useEffect(() => { setOpen(false) }, [location]);
 
-  // Also listen for storage events (cross-tab changes)
-  useEffect(() => {
-    const onStorage = (e) => {
-      if (e.key === "access_token") setToken(e.newValue);
-    };
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, []);
-
-  const logout = () => {
-    localStorage.removeItem("access_token");
-    setToken(null);
+  const handleLogout = () => {
+    signOut();
     navigate("/");
   };
 
-  return (
-    <nav className="nav">
-      <div className="container nav-inner">
-        <Link to="/" className="brand">
-          <span className="logo" aria-hidden>
-            📚
-          </span>
-          <span className="brand-text">FatDogReads</span>
-        </Link>
+  const navLinks = (
+    <>
+      <Link to="/groups">Groups</Link>
+      <Link to="/books">Books</Link>
+      <Link to="/members">Members</Link>
+    </>
+  );
 
-        <div className="nav-links" role="navigation" aria-label="Primary">
-          <Link to="/books">Books</Link>
-          <Link to="/members">Members</Link>
-          <Link to="/groups">Groups</Link>
-          {!token ? (
-            <>
-              <Link to="/login">Login</Link>
-              <Link to="/register" style={{ marginLeft: 12 }}>Register</Link>
-            </>
-          ) : (
-            <button onClick={logout} className="btn btn-ghost" style={{ marginLeft: 12 }}>
-              Logout
-            </button>
-          )}
+  const authLinks = user ? (
+    <>
+      {user.is_admin && <span className="badge badge-accent" style={{ marginLeft: "0.4rem" }}>Admin</span>}
+      <span style={{ color: "var(--muted)", fontSize: "0.85rem", marginLeft: "0.5rem" }}>{user.name}</span>
+      <button onClick={handleLogout} className="btn btn-ghost btn-sm" style={{ marginLeft: "0.5rem" }}>
+        Sign out
+      </button>
+    </>
+  ) : (
+    <>
+      <Link to="/login">Sign in</Link>
+      <Link to="/register" className="btn btn-primary btn-sm" style={{ marginLeft: "0.4rem" }}>
+        Join
+      </Link>
+    </>
+  );
+
+  return (
+    <>
+      <nav className="nav">
+        <div className="nav-inner">
+          <Link to="/" className="brand">
+            <span className="brand-icon">📚</span>
+            <span>FatDogReads</span>
+          </Link>
+
+          <div className="nav-links" role="navigation" aria-label="Primary">
+            {navLinks}
+            <div style={{ display: "flex", alignItems: "center", marginLeft: "0.6rem", borderLeft: "1px solid var(--border)", paddingLeft: "0.8rem" }}>
+              {authLinks}
+            </div>
+          </div>
+
+          <button
+            className="hamburger"
+            aria-label="Toggle menu"
+            onClick={() => setOpen((p) => !p)}
+          >
+            {open ? "✕" : "☰"}
+          </button>
         </div>
+      </nav>
+
+      <div className={`nav-drawer${open ? " open" : ""}`} role="navigation" aria-label="Mobile">
+        {navLinks}
+        <div className="divider" style={{ margin: "0.5rem 0" }} />
+        {user ? (
+          <>
+            <span style={{ color: "var(--muted)", fontSize: "0.9rem", padding: "0.4rem 0.5rem" }}>
+              {user.name} {user.is_admin && <span className="badge badge-accent">Admin</span>}
+            </span>
+            <button onClick={handleLogout}>Sign out</button>
+          </>
+        ) : (
+          <>
+            <Link to="/login">Sign in</Link>
+            <Link to="/register">Create account</Link>
+          </>
+        )}
       </div>
-    </nav>
+    </>
   );
 }
